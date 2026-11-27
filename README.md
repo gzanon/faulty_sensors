@@ -7,8 +7,8 @@ PWA para catalogar sensores defeituosos em campo: fotografa as 6 faces do sensor
 ## Como funciona (visão geral)
 
 1. No celular, o app tira as 6 fotos do sensor e identifica o ID pela etiqueta.
-2. Você compartilha as fotos e um arquivo `.txt` (com um `INSERT SQL`) para uma pasta do OneDrive, usando o "Compartilhar" nativo do Android.
-3. Pode catalogar vários sensores em sequência ("Novo sensor" guarda o atual numa fila local e já parte para o próximo) e compartilhar tudo de uma vez depois, pela tela "Fila de sensores pendentes".
+2. Você baixa as fotos e um arquivo `.txt` (com um `INSERT SQL`) para a pasta Downloads do celular e os carrega numa pasta do OneDrive pelo próprio app do OneDrive. (O "Compartilhar" nativo do Android não é usado porque o OneDrive corporativo, gerenciado pelo Intune, bloqueia arquivos recebidos do Chrome.)
+3. Pode catalogar vários sensores em sequência ("Novo sensor" guarda o atual numa fila local e já parte para o próximo) e baixar tudo de uma vez depois, pela tela "Fila de sensores pendentes".
 4. Aqui no PC, o script `tools/consolidate-sql.mjs` junta os arquivos `.txt`/`.sql` dessa pasta num banco SQLite único (`sensores.db`).
 
 ## Ambiente de desenvolvimento (sem admin)
@@ -40,7 +40,7 @@ O `tools/consolidate-sql.mjs` lê os arquivos `.sql`/`.txt` de uma pasta, execut
 npm run consolidate-sql -- "<caminho da pasta>"
 ```
 
-**Para não digitar o caminho toda vez**, defina a variável de ambiente `FAULTY_SENSORS_SQL_FOLDER` no seu usuário do Windows com o caminho da pasta (normalmente a mesma pasta do OneDrive para onde o celular compartilha os arquivos). Com ela definida, basta rodar:
+**Para não digitar o caminho toda vez**, defina a variável de ambiente `FAULTY_SENSORS_SQL_FOLDER` no seu usuário do Windows com o caminho da pasta (normalmente a mesma pasta do OneDrive para onde você carrega os arquivos). Com ela definida, basta rodar:
 
 ```powershell
 npm run consolidate-sql

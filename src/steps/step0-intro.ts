@@ -19,7 +19,7 @@ export async function renderIntro(container: HTMLElement, navigate: Navigate): P
   description.className = 'muted';
   description.textContent =
     'Fotografe as 6 faces do sensor. A etiqueta com QR code identifica o sensor automaticamente. ' +
-    'Depois é só compartilhar as fotos para o OneDrive e registrar na lista do SharePoint.';
+    'Depois é só baixar as fotos no celular, carregá-las no OneDrive e registrar na lista do SharePoint.';
 
   wrapper.append(title, description);
 

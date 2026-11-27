@@ -1,5 +1,5 @@
 import { namedPhotosFromSession, oneDriveFolderName } from '../services/fileNaming';
-import { canShareFiles, downloadFilesFallback, downloadPhotosFallback, shareFiles, sharePhotos } from '../services/shareService';
+import { downloadFiles, photosToFiles } from '../services/shareService';
 import { buildSensorSqlInsert, sqlExportFileName } from '../services/sqlExport';
 import { addToQueue } from '../services/storage';
 import { getSession, resetSession } from '../state/appState';
@@ -14,7 +14,7 @@ export function renderShare(container: HTMLElement, navigate: Navigate): void {
   wrapper.className = 'screen screen-share';
 
   const title = document.createElement('h2');
-  title.textContent = 'Compartilhar e registrar';
+  title.textContent = 'Baixar e registrar';
 
   const summary = document.createElement('div');
   summary.className = 'card';
@@ -55,11 +55,11 @@ export function renderShare(container: HTMLElement, navigate: Navigate): void {
   step1Title.textContent = 'Enviar fotos ao OneDrive';
   const step1Hint = document.createElement('p');
   step1Hint.className = 'muted';
-  step1Hint.textContent = `No menu que abrir, escolha o app OneDrive e selecione a pasta "${oneDriveFolderName()}".`;
+  step1Hint.textContent = `As fotos vão para a pasta Downloads do celular. Depois abra o app OneDrive, entre na pasta "${oneDriveFolderName()}" e use "Carregar" para enviá-las.`;
   const shareBtn = document.createElement('button');
   shareBtn.className = 'btn btn-primary btn-large';
   shareBtn.type = 'button';
-  shareBtn.textContent = 'Compartilhar 6 fotos';
+  shareBtn.textContent = `Baixar ${namedPhotos.length} fotos`;
   const shareStatus = document.createElement('p');
   shareStatus.className = 'status-text';
   step1.append(step1Title, step1Hint, shareBtn, shareStatus);
@@ -67,15 +67,15 @@ export function renderShare(container: HTMLElement, navigate: Navigate): void {
   const sqlCard = document.createElement('div');
   sqlCard.className = 'card';
   const sqlTitle = document.createElement('h3');
-  sqlTitle.textContent = 'Compartilhar arquivo SQL';
+  sqlTitle.textContent = 'Baixar arquivo SQL';
   const sqlHint = document.createElement('p');
   sqlHint.className = 'muted';
   sqlHint.textContent =
-    'Gera um arquivo .txt com o comando SQL deste cadastro para enviar a uma pasta fora do celular (ex: OneDrive).';
+    'Gera um arquivo .txt com o comando SQL deste cadastro na pasta Downloads do celular, para carregar no OneDrive.';
   const sqlBtn = document.createElement('button');
   sqlBtn.className = 'btn btn-primary btn-large';
   sqlBtn.type = 'button';
-  sqlBtn.textContent = 'Compartilhar arquivo SQL';
+  sqlBtn.textContent = 'Baixar arquivo SQL';
   const sqlStatus = document.createElement('p');
   sqlStatus.className = 'status-text';
   sqlCard.append(sqlTitle, sqlHint, sqlBtn, sqlStatus);
@@ -108,55 +108,24 @@ export function renderShare(container: HTMLElement, navigate: Navigate): void {
 
   shareBtn.addEventListener('click', async () => {
     shareBtn.disabled = true;
-    if (!canShareFiles()) {
-      shareStatus.textContent = 'Compartilhamento direto não é suportado neste navegador. Baixando fotos...';
-      downloadPhotosFallback(namedPhotos);
-      shareStatus.textContent = 'Fotos baixadas. Envie-as manualmente pelo app do OneDrive.';
-      shareBtn.disabled = false;
-      return;
-    }
-
-    const result = await sharePhotos(namedPhotos);
+    shareStatus.className = 'status-text';
+    shareStatus.textContent = 'Baixando fotos...';
+    await downloadFiles(photosToFiles(namedPhotos));
     shareBtn.disabled = false;
-    if (result.status === 'shared') {
-      shareStatus.textContent = 'Fotos compartilhadas com sucesso.';
-      shareStatus.className = 'status-text status-success';
-    } else if (result.status === 'cancelled') {
-      shareStatus.textContent = 'Compartilhamento cancelado. Toque no botão novamente quando quiser.';
-      shareStatus.className = 'status-text';
-    } else {
-      shareStatus.textContent = `Erro ao compartilhar: ${result.message ?? 'tente novamente'}.`;
-      shareStatus.className = 'status-text status-error';
-    }
+    shareStatus.textContent =
+      'Fotos enviadas para Downloads. Se o Chrome perguntar sobre baixar vários arquivos, toque em Permitir.';
+    shareStatus.className = 'status-text status-success';
   });
 
   sqlBtn.addEventListener('click', async () => {
     sqlBtn.disabled = true;
-    // Usa text/plain (não "application/sql") porque a maioria dos apps do Android
-    // (OneDrive, e-mail, etc.) só registra recebimento de tipos MIME comuns;
-    // um tipo pouco usado faz o compartilhamento falhar com "Permission denied".
+    // .txt/text/plain para o OneDrive e outros apps abrirem o arquivo sem problema.
     const sqlBlob = new Blob([buildSensorSqlInsert(session)], { type: 'text/plain' });
     const sqlFile = { fileName: sqlExportFileName(session), blob: sqlBlob, mimeType: 'text/plain' };
 
-    if (!canShareFiles()) {
-      sqlStatus.textContent = 'Compartilhamento direto não é suportado neste navegador. Baixando arquivo...';
-      downloadFilesFallback([sqlFile]);
-      sqlStatus.textContent = 'Arquivo .sql baixado. Envie-o manualmente para onde quiser.';
-      sqlBtn.disabled = false;
-      return;
-    }
-
-    const result = await shareFiles([sqlFile], `SQL do sensor ${session.idSensor}`);
+    await downloadFiles([sqlFile]);
     sqlBtn.disabled = false;
-    if (result.status === 'shared') {
-      sqlStatus.textContent = 'Arquivo SQL compartilhado com sucesso.';
-      sqlStatus.className = 'status-text status-success';
-    } else if (result.status === 'cancelled') {
-      sqlStatus.textContent = 'Compartilhamento cancelado. Toque no botão novamente quando quiser.';
-      sqlStatus.className = 'status-text';
-    } else {
-      sqlStatus.textContent = `Erro ao compartilhar: ${result.message ?? 'tente novamente'}.`;
-      sqlStatus.className = 'status-text status-error';
-    }
+    sqlStatus.textContent = `Arquivo ${sqlFile.fileName} salvo em Downloads.`;
+    sqlStatus.className = 'status-text status-success';
   });
 }

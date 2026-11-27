@@ -1,20 +1,9 @@
 import { namedPhotosFromSession } from '../services/fileNaming';
 import { buildSensorSqlInsert } from '../services/sqlExport';
-import { canShareFiles, downloadFilesFallback, downloadPhotosFallback, shareFiles } from '../services/shareService';
+import { downloadFiles, photosToFiles } from '../services/shareService';
 import { clearQueue, loadQueue, removeFromQueue } from '../services/storage';
 import type { NamedPhoto } from '../types/sensor';
 import type { Navigate } from './types';
-
-// O Chrome/Android recusa compartilhar arquivos demais numa única chamada
-// (acima de ~10 já costuma falhar com "Permission denied"), então dividimos
-// as fotos em lotes menores, cada um com seu próprio botão de compartilhar.
-const PHOTO_BATCH_SIZE = 6;
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
-  return chunks;
-}
 
 function batchSqlFileName(): string {
   const now = new Date();
@@ -84,76 +73,48 @@ export async function renderQueue(container: HTMLElement, navigate: Navigate): P
   const photosCard = document.createElement('div');
   photosCard.className = 'card';
   const photosTitle = document.createElement('h3');
-  photosTitle.textContent = 'Enviar fotos de todos ao OneDrive';
+  photosTitle.textContent = 'Baixar fotos de todos';
 
   const allPhotos: NamedPhoto[] = queue.flatMap((q) => namedPhotosFromSession(q.session));
-  const photoBatches = chunk(allPhotos, PHOTO_BATCH_SIZE);
 
-  if (photoBatches.length > 1) {
-    const photosHint = document.createElement('p');
-    photosHint.className = 'muted';
-    photosHint.textContent = `Dividido em ${photoBatches.length} lotes de até ${PHOTO_BATCH_SIZE} fotos (o Android recusa muitos arquivos de uma vez só). Toque em cada botão.`;
-    photosCard.appendChild(photosHint);
-  }
+  const photosHint = document.createElement('p');
+  photosHint.className = 'muted';
+  photosHint.textContent =
+    'As fotos vão para a pasta Downloads do celular. Depois abra o app OneDrive e use "Carregar" para enviá-las.';
 
-  photosCard.appendChild(photosTitle);
+  const photosBtn = document.createElement('button');
+  photosBtn.className = 'btn btn-primary btn-large';
+  photosBtn.type = 'button';
+  photosBtn.textContent = `Baixar ${allPhotos.length} fotos`;
+  photosBtn.disabled = allPhotos.length === 0;
 
-  photoBatches.forEach((batch, index) => {
-    const batchRow = document.createElement('div');
-    batchRow.className = 'field-copy-row';
+  const photosStatus = document.createElement('p');
+  photosStatus.className = 'status-text';
 
-    const batchBtn = document.createElement('button');
-    batchBtn.className = 'btn btn-primary';
-    batchBtn.type = 'button';
-    batchBtn.textContent =
-      photoBatches.length > 1 ? `Lote ${index + 1}/${photoBatches.length} (${batch.length} fotos)` : `Compartilhar ${batch.length} fotos`;
-
-    const batchStatus = document.createElement('p');
-    batchStatus.className = 'status-text';
-
-    batchBtn.addEventListener('click', async () => {
-      batchBtn.disabled = true;
-
-      if (!canShareFiles()) {
-        batchStatus.textContent = 'Compartilhamento direto não é suportado neste navegador. Baixando fotos...';
-        downloadPhotosFallback(batch);
-        batchStatus.textContent = 'Fotos baixadas. Envie-as manualmente pelo app do OneDrive.';
-        batchBtn.disabled = false;
-        return;
-      }
-
-      const result = await shareFiles(
-        batch.map((p) => ({ fileName: p.fileName, blob: p.blob, mimeType: 'image/jpeg' })),
-        `Fotos dos sensores (lote ${index + 1})`,
-      );
-      batchBtn.disabled = false;
-      if (result.status === 'shared') {
-        batchStatus.textContent = 'Compartilhado com sucesso.';
-        batchStatus.className = 'status-text status-success';
-      } else if (result.status === 'cancelled') {
-        batchStatus.textContent = 'Cancelado. Toque novamente quando quiser.';
-        batchStatus.className = 'status-text';
-      } else {
-        batchStatus.textContent = `Erro: ${result.message ?? 'tente novamente'}.`;
-        batchStatus.className = 'status-text status-error';
-      }
-    });
-
-    batchRow.append(batchBtn, batchStatus);
-    photosCard.appendChild(batchRow);
+  photosBtn.addEventListener('click', async () => {
+    photosBtn.disabled = true;
+    photosStatus.className = 'status-text';
+    photosStatus.textContent = `Baixando ${allPhotos.length} fotos...`;
+    await downloadFiles(photosToFiles(allPhotos));
+    photosBtn.disabled = false;
+    photosStatus.textContent =
+      'Fotos enviadas para Downloads. Se o Chrome perguntar sobre baixar vários arquivos, toque em Permitir.';
+    photosStatus.className = 'status-text status-success';
   });
+
+  photosCard.append(photosTitle, photosHint, photosBtn, photosStatus);
 
   const sqlCard = document.createElement('div');
   sqlCard.className = 'card';
   const sqlTitle = document.createElement('h3');
-  sqlTitle.textContent = 'Enviar SQL combinado de todos';
+  sqlTitle.textContent = 'Baixar SQL combinado de todos';
   const sqlHint = document.createElement('p');
   sqlHint.className = 'muted';
-  sqlHint.textContent = `Um único arquivo .txt com o INSERT de cada um dos ${queue.length} sensores da fila.`;
+  sqlHint.textContent = `Um único arquivo .txt com o INSERT de cada um dos ${queue.length} sensores da fila, salvo em Downloads.`;
   const sqlBtn = document.createElement('button');
   sqlBtn.className = 'btn btn-primary btn-large';
   sqlBtn.type = 'button';
-  sqlBtn.textContent = 'Compartilhar SQL combinado';
+  sqlBtn.textContent = 'Baixar SQL combinado';
   const sqlStatus = document.createElement('p');
   sqlStatus.className = 'status-text';
   sqlCard.append(sqlTitle, sqlHint, sqlBtn, sqlStatus);
@@ -183,25 +144,9 @@ export async function renderQueue(container: HTMLElement, navigate: Navigate): P
     const sqlBlob = new Blob([combinedSql], { type: 'text/plain' });
     const sqlFile = { fileName: batchSqlFileName(), blob: sqlBlob, mimeType: 'text/plain' };
 
-    if (!canShareFiles()) {
-      sqlStatus.textContent = 'Compartilhamento direto não é suportado neste navegador. Baixando arquivo...';
-      downloadFilesFallback([sqlFile]);
-      sqlStatus.textContent = 'Arquivo .txt baixado. Envie-o manualmente para onde quiser.';
-      sqlBtn.disabled = false;
-      return;
-    }
-
-    const result = await shareFiles([sqlFile], `SQL de ${queue.length} sensores`);
+    await downloadFiles([sqlFile]);
     sqlBtn.disabled = false;
-    if (result.status === 'shared') {
-      sqlStatus.textContent = 'Arquivo SQL combinado compartilhado com sucesso.';
-      sqlStatus.className = 'status-text status-success';
-    } else if (result.status === 'cancelled') {
-      sqlStatus.textContent = 'Compartilhamento cancelado. Toque no botão novamente quando quiser.';
-      sqlStatus.className = 'status-text';
-    } else {
-      sqlStatus.textContent = `Erro ao compartilhar: ${result.message ?? 'tente novamente'}.`;
-      sqlStatus.className = 'status-text status-error';
-    }
+    sqlStatus.textContent = `Arquivo ${sqlFile.fileName} salvo em Downloads.`;
+    sqlStatus.className = 'status-text status-success';
   });
 }

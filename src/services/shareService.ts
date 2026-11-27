@@ -6,58 +6,32 @@ export interface ShareableFile {
   mimeType: string;
 }
 
-export function canShareFiles(): boolean {
-  if (!navigator.canShare) return false;
-  try {
-    const probe = new File([new Blob(['x'])], 'probe.jpg', { type: 'image/jpeg' });
-    return navigator.canShare({ files: [probe] });
-  } catch {
-    return false;
-  }
-}
+// O Chrome do Android descarta downloads disparados em sequência muito rápida,
+// então espaçamos cada arquivo um pouco.
+const DOWNLOAD_INTERVAL_MS = 400;
 
-export interface ShareResult {
-  status: 'shared' | 'cancelled' | 'unsupported' | 'error';
-  message?: string;
-}
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function shareFiles(files: ShareableFile[], title: string): Promise<ShareResult> {
-  if (!canShareFiles()) return { status: 'unsupported' };
-
-  const shareFilesList = files.map((f) => new File([f.blob], f.fileName, { type: f.mimeType }));
-
-  try {
-    await navigator.share({ files: shareFilesList, title });
-    return { status: 'shared' };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return { status: 'cancelled' };
-    }
-    return { status: 'error', message: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-export async function sharePhotos(photos: NamedPhoto[]): Promise<ShareResult> {
-  return shareFiles(
-    photos.map((p) => ({ fileName: p.fileName, blob: p.blob, mimeType: 'image/jpeg' })),
-    'Fotos do sensor',
-  );
-}
-
-/** Fallback: baixa cada arquivo individualmente para a pasta de downloads do aparelho. */
-export function downloadFilesFallback(files: ShareableFile[]): void {
-  for (const file of files) {
-    const url = URL.createObjectURL(file.blob);
+/**
+ * Baixa cada arquivo para a pasta Downloads do aparelho.
+ * Usado no lugar do compartilhamento porque o OneDrive corporativo (Intune)
+ * bloqueia arquivos recebidos de apps não gerenciados como o Chrome; o usuário
+ * carrega os arquivos baixados pelo próprio app do OneDrive.
+ */
+export async function downloadFiles(files: ShareableFile[]): Promise<void> {
+  for (const [index, file] of files.entries()) {
+    if (index > 0) await wait(DOWNLOAD_INTERVAL_MS);
+    const url = URL.createObjectURL(new Blob([file.blob], { type: file.mimeType }));
     const link = document.createElement('a');
     link.href = url;
     link.download = file.fileName;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
 }
 
-export function downloadPhotosFallback(photos: NamedPhoto[]): void {
-  downloadFilesFallback(photos.map((p) => ({ fileName: p.fileName, blob: p.blob, mimeType: 'image/jpeg' })));
+export function photosToFiles(photos: NamedPhoto[]): ShareableFile[] {
+  return photos.map((p) => ({ fileName: p.fileName, blob: p.blob, mimeType: 'image/jpeg' }));
 }
